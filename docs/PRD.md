@@ -48,7 +48,7 @@ OpenStreetMap (OSM) lacks an interactive, AI-assisted regional landuse and landc
 See also `## Backlog / Deferred Scope` in [PLAN.md](PLAN.md). The following **MUST NOT** enter `Segma v1.0.0`:
 - `building=yes` extraction mode, `Automatic Zone Mode` (`/v1/zone-detect`), PostGIS MVT Cache (`ai_viewport_polygons`), `h3` index, Topological `Auto-Clip` corridor subtraction, and OSM 0-revert / tag-history scraping (all deferred to `v1.1+`).
 - Runtime `ENABLE_BENCHMARK_SWITCHER` dropdowns (replaced by upfront Milestone 0.5 Spike), `GSE 64D`, `H3` spatial RL, separate `Re-scan View` button, TerraLab Chatbot AI Agent, and full retraining/SFT/LoRA.
-- Bing/Esri pixel persistence or weight training; GCP `e2-micro` (`1 GB RAM` / `0.25 vCPU` / `1 GB` egress) and Render Free (`512 MB`); disqualified models (`EdgeSAM`, `GeoRSCLIP`, `EdgeTAM`, `TinySAM`, `GeoSAM`/`RS-SAM`/`MeSAM`, `SAMRS`).
+- Bing/Esri pixel persistence or weight training; Hugging Face Spaces Free (Static SDK only, no Docker SDK), GCP `e2-micro` (`1 GB RAM` / `0.25 vCPU` / `1 GB` egress), and Render Free (`512 MB`); disqualified models (`EdgeSAM`, `GeoRSCLIP`, `EdgeTAM`, `TinySAM`, `GeoSAM`/`RS-SAM`/`MeSAM`, `SAMRS`).
 
 ## 5. Success Criteria
 
@@ -63,6 +63,6 @@ See also `## Backlog / Deferred Scope` in [PLAN.md](PLAN.md). The following **MU
 | **Database Footprint (Supabase Free)** | `350 MB` alert, `450 MB` telemetry shedding, `HALFVEC(512)` zero PostGIS | `/health` + Gate B |
 | **Scoped Brand Hygiene Guard** | `0` brand-identifier matches (`RapidSystem`, `rapid.js`, `.rapid-`, `MapWithAI`, `LandAssist`) | CI (`ci.yml`) |
 | **OSM Safety & Topology** | `0` writes to `openstreetmap.org` during dev/Canary; `< 1,900` nodes; `MAX_AUTO_INNER = 8`; atomic `Ctrl+Z` | `vitest` + `pytest` + Manual |
-| **Hosting Cost** | `$0/mo` across Cloudflare Pages/R2/Workers, HF Spaces Docker (16 GB Free), Supabase Free (500 MB Lean Mode) | Milestone 5 / Canary |
+| **Hosting Cost** | `$0/mo` across Cloudflare Pages/R2/Workers, Google Cloud Run Always Free (`2 GiB RAM`, `2 vCPU`, `0–2` instances, request-based billing), Supabase Free (500 MB Lean Mode) | Milestone 5 / Canary |
 
 **Related Docs:** [ARCHITECTURE.md](ARCHITECTURE.md) · [DEPLOYMENT.md](DEPLOYMENT.md) · [PLAN.md](PLAN.md) · [v1-first-local-test-plan.md](testing/v1-first-local-test-plan.md)

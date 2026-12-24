@@ -24,7 +24,7 @@ flowchart TB
         WCron["CF Workers Cron Trigger (12-24h)"]
     end
 
-    subgraph Backend["FastAPI ONNX CPU (HF Spaces Docker 16 GB Free)"]
+    subgraph Backend["FastAPI ONNX CPU (Cloud Run Always Free 2 GiB / 2 vCPU)"]
         API["v1_ai Router (Auth, Prompts, Grid, Classify, Feedback, Health, Cron)"]
         Svcs["clip_service + rag_prototype + trust_score + bandit_rl"]
         API --> Svcs
@@ -92,9 +92,9 @@ segma/
 
 ## 3. Core Data Flows
 
-1. **Startup & Parallel `Scan (S)`:** On load, frontend fetches `GET /v1/prompts` once (6 classes, 7 global Negative Sinks, 6 Bandit policies). `Wand [M]` opens UI (`0%` GPU). `Scan [S]` captures frame via `extractViewportFrame()` (or Offscreen `/v1/tile-proxy` fallback), encodes `384–448px` WebP, and executes `Promise.all` across Web Worker SAM (with first-run `WarmingUp` state) and `POST /v1/scan-semantic-grid` (compact flat typed array `~2–3 KB`, native `12x12`–`16x16`, `2 s` timeout -> Zone Yellow fallback). `mousemove` evaluates strict `Red -> Green -> Yellow` order (`< 0.01 ms`).
+1. **Startup & Parallel `Scan (S)`:** On load, frontend fetches `GET /v1/prompts` once (6 classes, 7 global Negative Sinks, 6 Bandit policies), doubling as an automatic warm-up ping for scale-to-zero Cloud Run (`min-instances=0`). `Wand [M]` opens UI (`0%` GPU). `Scan [S]` captures frame via `extractViewportFrame()` (or Offscreen `/v1/tile-proxy` fallback), encodes `384–448px` WebP, and executes `Promise.all` across Web Worker SAM (with first-run `WarmingUp` state) and `POST /v1/scan-semantic-grid` (compact flat typed array `~2–3 KB`, native `12x12`–`16x16`, `2 s` timeout -> Zone Yellow fallback). `mousemove` evaluates strict `Red -> Green -> Yellow` order (`< 0.01 ms`).
 2. **Click Lock, Local Commit & Verified Feedback:** Clicking Zone Green/Yellow extracts contour via 5-stage `CartoGeneralizer`, computes `shape_features`, and calls `POST /v1/classify-polygon` (`224x224` WebP -> `0.60 CLIP + 0.40 RAG` + HMAC `classification_receipt`). `Adopt [A]` commits **locally** to atomic `History` (`Ctrl+Z` reverts and drops queued feedback). Saving/uploading the OSM changeset returns `osm_changeset_id`, triggering `POST /v1/feedback` with Session JWT + receipt + verified changeset (`rejected` posts immediately).
-3. **Scheduled Bandit, Compaction & Keepalive:** **Cloudflare Workers Cron Trigger** (12–24h, avoiding GitHub Actions 60-day disablement) calls `GET /health` (anti-sleep + `db_size_mb`) and `POST /v1/internal/bandit-run` (pro-rated `0.98` decay, exact `carto_arm_contributors`, skip empty snapshots, keep last 14 logs, null processed embeddings `> 30d`, wake Supabase Free).
+3. **Scheduled Bandit, Compaction & Keepalive:** **Cloudflare Workers Cron Trigger** (12–24h, avoiding GitHub Actions 60-day disablement) calls `GET /health` (readiness + `db_size_mb`) and `POST /v1/internal/bandit-run` (pro-rated `0.98` decay, exact `carto_arm_contributors`, skip empty snapshots, keep last 14 logs, null processed embeddings `> 30d`, wake Supabase Free).
 
 ## 4. SDD Progressive-Disclosure Index
 

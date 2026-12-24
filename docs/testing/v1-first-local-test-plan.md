@@ -62,7 +62,7 @@ Run against local `docker compose up --build` (`OSM_API_BASE_URL=https://master.
 
 Immediately execute the corresponding rollback runbook in [../DEPLOYMENT.md](../DEPLOYMENT.md) if any of the following triggers occur in Canary or Production:
 - **Backend Error Spike:** Sustained HTTP `5xx` rate `> 5%` over `5 minutes` on `/v1/scan-semantic-grid`, `/v1/classify-polygon`, or `/v1/feedback`.
-- **Memory / OOM Instability:** HF Spaces container RSS hits `>= 1,500 MB` or restarts twice within `15 minutes`.
+- **Memory / OOM Instability:** Cloud Run container RSS hits `>= 1,500 MB` (`2 GiB` limit) or restarts twice within `15 minutes` -> shift traffic back to previous revision (`< 2 min` SLO).
 - **Sustained Latency Breach:** p95 steady-state `Scan [S]` exceeds `2,500 ms` across `10 minutes` (forcing users permanently into Zone Yellow fallback).
 - **Database Ceiling Breach:** `/health` reports `telemetry_shedding: true` (`db_size_mb >= 450 MB`) without resolving after manual compaction.
 - **Bandit Policy Regression:** Sudden drop in `accepted` rate (`> 20%` drop over 24h) following a promoted arm change -> restore `arm_snapshot_before` from `bandit_run_logs` (`< 2 min` SLO).
