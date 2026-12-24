@@ -103,9 +103,17 @@ jobs:
         env:
           GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
           GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
         shell: bash
         run: |
           set -euo pipefail
+          case "${GCP_REGION}" in
+            us-central1|us-east1|us-west1) ;;
+            *)
+              echo "GCP_REGION '${GCP_REGION}' is not a Cloud Run Always Free Tier 1 region (us-central1, us-east1, us-west1)." >&2
+              exit 1
+              ;;
+          esac
           if [ -n "${GCP_WIF_PROVIDER}" ] && [ -n "${GCP_SERVICE_ACCOUNT}" ] && [ -f backend/Dockerfile ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
@@ -120,6 +128,7 @@ jobs:
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
 
       - name: Deploy Backend to Cloud Run Always Free (Canary)
+        id: deploy_backend
         if: steps.gcp_check.outputs.enabled == 'true'
         uses: google-github-actions/deploy-cloudrun@251330ba9a8a34bfbc1622895f42e1d53fd14522 # v2
         with:
@@ -138,12 +147,17 @@ jobs:
         id: canary
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          SEGMA_API_URL: ${{ steps.deploy_backend.outputs.url || vars.CANARY_API_URL }}
         shell: bash
         run: |
           set -euo pipefail
           if [ -n "${CLOUDFLARE_API_TOKEN}" ] && [ -f workers/wrangler.toml ]; then
-            npx --yes wrangler pages deploy dist --project-name=segma --branch=canary
-            npx --yes wrangler deploy --config workers/wrangler.toml --env canary
+            npx --yes wrangler@4.177.0 pages deploy dist --project-name=segma --branch=canary
+            if [ -n "${SEGMA_API_URL}" ]; then
+              npx --yes wrangler@4.177.0 deploy --config workers/wrangler.toml --env canary --var "SEGMA_API_BASE_URL:${SEGMA_API_URL}"
+            else
+              npx --yes wrangler@4.177.0 deploy --config workers/wrangler.toml --env canary --keep-vars
+            fi
           else
             echo "Canary deploy skipped: configure CF_API_TOKEN / GCP_WIF_PROVIDER and Milestone 1 code."
           fi
@@ -178,9 +192,17 @@ jobs:
         env:
           GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
           GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
         shell: bash
         run: |
           set -euo pipefail
+          case "${GCP_REGION}" in
+            us-central1|us-east1|us-west1) ;;
+            *)
+              echo "GCP_REGION '${GCP_REGION}' is not a Cloud Run Always Free Tier 1 region (us-central1, us-east1, us-west1)." >&2
+              exit 1
+              ;;
+          esac
           if [ -n "${GCP_WIF_PROVIDER}" ] && [ -n "${GCP_SERVICE_ACCOUNT}" ] && [ -f backend/Dockerfile ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
@@ -195,6 +217,7 @@ jobs:
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
 
       - name: Deploy Backend to Cloud Run Always Free (Production)
+        id: deploy_backend
         if: steps.gcp_check.outputs.enabled == 'true'
         uses: google-github-actions/deploy-cloudrun@251330ba9a8a34bfbc1622895f42e1d53fd14522 # v2
         with:
@@ -213,12 +236,17 @@ jobs:
         id: prod
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          SEGMA_API_URL: ${{ steps.deploy_backend.outputs.url || vars.PROD_API_URL }}
         shell: bash
         run: |
           set -euo pipefail
           if [ -n "${CLOUDFLARE_API_TOKEN}" ] && [ -f workers/wrangler.toml ]; then
-            npx --yes wrangler pages deploy dist --project-name=segma --branch=main
-            npx --yes wrangler deploy --config workers/wrangler.toml
+            npx --yes wrangler@4.177.0 pages deploy dist --project-name=segma --branch=main
+            if [ -n "${SEGMA_API_URL}" ]; then
+              npx --yes wrangler@4.177.0 deploy --config workers/wrangler.toml --var "SEGMA_API_BASE_URL:${SEGMA_API_URL}"
+            else
+              npx --yes wrangler@4.177.0 deploy --config workers/wrangler.toml --keep-vars
+            fi
           else
             echo "Production deploy skipped: configure CF_API_TOKEN / GCP_WIF_PROVIDER and Milestone 1 code."
           fi

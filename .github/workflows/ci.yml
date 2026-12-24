@@ -74,6 +74,14 @@ jobs:
             echo "No frontend/package.json yet; skipping frontend tests/build."
           fi
 
+      - name: Validate Edge Worker syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f workers/src/index.js ]; then
+            node --check workers/src/index.js
+          fi
+
       - name: Validate docker-compose.yml
         shell: bash
         run: |
@@ -197,5 +205,6 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           AGY_FALLBACK_MODELS: ${{ vars.AGY_FALLBACK_MODELS }}
+          AGY_MODEL_TIMEOUT_SECONDS: ${{ vars.AGY_MODEL_TIMEOUT_SECONDS }}
           AI_REVIEW_SOFT_FAIL: "true"
         run: python -B .github/scripts/agy_devops_reviewer.py

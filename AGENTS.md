@@ -5,10 +5,11 @@
 - **Tech Stack:** JavaScript (ESBuild, onnxruntime-web, @turf/*, rbush, Vitest) + Python 3.12 (FastAPI, asyncpg, pgvector, onnxruntime CPU, Pytest, Ruff) + PostgreSQL 16 (pgvector HALFVEC) + Cloudflare Pages/R2/Workers + Google Cloud Run Always Free (2 GiB / 2 vCPU)
 - **Default Protected Branch:** `main`
 - **Deployment Topology:** `full-progressive` (`full-progressive` | `direct-prod` | `package-release` | `ci-only`)
-- **Local Verification Commands:**
-  - Lint: `ruff check backend/app backend/tests`
-  - Test: `pytest backend/tests && npm --prefix frontend test`
-  - Build: `node frontend/scripts/build.mjs`
+- **Local Verification Commands:** *(backend/frontend checks apply once their Milestone 1 scaffolds exist)*
+  - Edge Worker: `node --check workers/src/index.js`
+  - Lint: `ruff check backend/app backend/tests` *(when `backend/app` exists)*
+  - Test: `pytest backend/tests && npm --prefix frontend test` *(when manifests exist)*
+  - Build: `node frontend/scripts/build.mjs` *(when `frontend/scripts/build.mjs` exists)*
 
 ## SDD Documents & Source of Truth
 - Orientation entrypoint: `docs/ARCHITECTURE.md`

@@ -7,6 +7,7 @@
 
 const MAX_TILE_BYTES = 2 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 5000;
+const CRON_TIMEOUT_MS = 20000;
 
 function parseCsvSet(raw) {
   return new Set(
@@ -55,7 +56,15 @@ async function handleTileProxy(request, env) {
   if (target.protocol !== "https:") {
     return jsonError("INSECURE_SCHEME", "Only HTTPS tile URLs are permitted.", 403, corsOrigin);
   }
+  if (target.username || target.password) {
+    return jsonError("CREDENTIALS_NOT_ALLOWED", "Embedded URL credentials are not permitted.", 403, corsOrigin);
+  }
+  if (target.port && target.port !== "443") {
+    return jsonError("PORT_NOT_ALLOWED", "Only standard HTTPS port 443 is permitted.", 403, corsOrigin);
+  }
 
+  // Note (ADR-0005): Cloudflare Workers platform blocks private/RFC1918 egress at the runtime layer,
+  // paired with the strict HTTPS + allowlisted host + manual-redirect checks below.
   const allowedHosts = parseCsvSet(env.ALLOWED_TILE_HOSTS);
   if (!allowedHosts.has(target.hostname.toLowerCase())) {
     return jsonError("HOST_NOT_ALLOWED", "Target tile host is not in ALLOWED_TILE_HOSTS.", 403, corsOrigin);
@@ -88,9 +97,35 @@ async function handleTileProxy(request, env) {
       return jsonError("TILE_TOO_LARGE", "Tile exceeds 2 MB limit.", 413, corsOrigin);
     }
 
-    const buf = await upstream.arrayBuffer();
-    if (buf.byteLength > MAX_TILE_BYTES) {
-      return jsonError("TILE_TOO_LARGE", "Tile exceeds 2 MB limit.", 413, corsOrigin);
+    let out;
+    if (!upstream.body) {
+      out = new Uint8Array(0);
+    } else {
+      const reader = upstream.body.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_TILE_BYTES) {
+          try {
+            await reader.cancel();
+          } catch {
+            // Ignore cancel errors while aborting oversized stream
+          }
+          controller.abort();
+          return jsonError("TILE_TOO_LARGE", "Tile exceeds 2 MB limit.", 413, corsOrigin);
+        }
+        chunks.push(value);
+      }
+      out = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        out.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
     }
 
     const headers = new Headers({
@@ -102,7 +137,7 @@ async function handleTileProxy(request, env) {
       headers.set("Access-Control-Allow-Origin", corsOrigin);
       headers.set("Vary", "Origin");
     }
-    return new Response(buf, { status: 200, headers });
+    return new Response(out, { status: 200, headers });
   } catch (err) {
     const isTimeout = err && err.name === "AbortError";
     return jsonError(
@@ -116,11 +151,39 @@ async function handleTileProxy(request, env) {
   }
 }
 
+async function fetchWithTimeout(url, init, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/v1/tile-proxy") {
-      return handleTileProxy(request, env);
+    if (url.pathname === "/v1/tile-proxy") {
+      if (request.method === "OPTIONS") {
+        const corsOrigin = resolveAllowedOrigin(request, env);
+        if (request.headers.get("Origin") && !corsOrigin) {
+          return jsonError("FORBIDDEN_ORIGIN", "Origin is not in ALLOWED_ORIGINS.", 403, "");
+        }
+        const headers = {
+          "Access-Control-Allow-Methods": "GET, OPTIONS",
+          "Access-Control-Max-Age": "86400",
+          "Cache-Control": "no-store",
+        };
+        if (corsOrigin) {
+          headers["Access-Control-Allow-Origin"] = corsOrigin;
+          headers["Vary"] = "Origin";
+        }
+        return new Response(null, { status: 204, headers });
+      }
+      if (request.method === "GET") {
+        return handleTileProxy(request, env);
+      }
     }
     return jsonError("NOT_FOUND", "Route not found.", 404, "");
   },
@@ -133,12 +196,36 @@ export default {
     const cronSecret = String(env.BANDIT_CRON_SECRET || "");
     ctx.waitUntil(
       (async () => {
-        await fetch(`${base}/health`, { method: "GET" });
+        const errors = [];
+        try {
+          const healthResp = await fetchWithTimeout(`${base}/health`, { method: "GET" }, CRON_TIMEOUT_MS);
+          if (!healthResp.ok) {
+            errors.push(`GET /health returned HTTP ${healthResp.status}`);
+          }
+        } catch (err) {
+          errors.push(`GET /health failed: ${err && err.message ? err.message : String(err)}`);
+        }
+
         if (cronSecret) {
-          await fetch(`${base}/v1/internal/bandit-run`, {
-            method: "POST",
-            headers: { "X-Segma-Cron-Secret": cronSecret },
-          });
+          try {
+            const banditResp = await fetchWithTimeout(
+              `${base}/v1/internal/bandit-run`,
+              {
+                method: "POST",
+                headers: { "X-Segma-Cron-Secret": cronSecret },
+              },
+              CRON_TIMEOUT_MS
+            );
+            if (!banditResp.ok) {
+              errors.push(`POST /v1/internal/bandit-run returned HTTP ${banditResp.status}`);
+            }
+          } catch (err) {
+            errors.push(`POST /v1/internal/bandit-run failed: ${err && err.message ? err.message : String(err)}`);
+          }
+        }
+
+        if (errors.length > 0) {
+          throw new Error(`Scheduled maintenance errors: ${errors.join("; ")}`);
         }
       })()
     );

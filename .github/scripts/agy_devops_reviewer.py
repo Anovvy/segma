@@ -95,7 +95,8 @@ NON_RETRYABLE_RE = re.compile(
 RETRYABLE_RE = re.compile(
     r"(?:RESOURCE_EXHAUSTED|UNAVAILABLE|OVERLOADED|DEADLINE_EXCEEDED|RATE LIMIT|QUOTA|"
     r"HIGH DEMAND|TIMEOUT|CONNECTION|NOT_FOUND|MAX_TOOL_CALLS_EXCEEDED|"
-    r"MAX_MODEL_CALLS_EXCEEDED|EMPTY REVIEW RESPONSE|\b404\b|\b429\b|\b50[0234]\b)",
+    r"MAX_MODEL_CALLS_EXCEEDED|MAX_INPUT_TOKENS_EXCEEDED|MAX_OUTPUT_TOKENS_EXCEEDED|"
+    r"MAX_TOTAL_TOKENS_EXCEEDED|EMPTY REVIEW RESPONSE|\b404\b|\b429\b|\b50[0234]\b)",
     re.IGNORECASE,
 )
 DIFF_SPLIT_RE = re.compile(r"(?m)^diff --git ")
@@ -287,12 +288,12 @@ def _compute_non_lockfile_diff_lines(repo_root: str, diff_range: str, included_f
 def _collect_filtered_diff(repo_root: str, base_ref: str, max_chars: int) -> tuple[str, list[str], list[str], int]:
     diff_range = f"origin/{base_ref}...HEAD"
     try:
-        names_raw = _run_git(["diff", "--name-only", diff_range], repo_root)
+        names_raw = _run_git(["-c", "core.quotepath=false", "diff", "-z", "--name-only", diff_range], repo_root)
     except RuntimeError:
         diff_range = "HEAD~1...HEAD"
-        names_raw = _run_git(["diff", "--name-only", diff_range], repo_root)
+        names_raw = _run_git(["-c", "core.quotepath=false", "diff", "-z", "--name-only", diff_range], repo_root)
 
-    all_files = [line.strip() for line in names_raw.splitlines() if line.strip()]
+    all_files = [p for p in names_raw.split("\0") if p]
     included = [f for f in all_files if not _should_exclude_file(f)]
 
     if not included:
@@ -543,7 +544,8 @@ def _upsert_pr_comment(repo: str, pr_number: int, token: str, body: str) -> None
         list_path = f"/repos/{repo}/issues/{pr_number}/comments?per_page=100&page={page}"
         comments = _github_api_json(api_base, "GET", list_path, headers=headers, timeout=20) or []
         for comment in comments:
-            if COMMENT_MARKER in str(comment.get("body") or ""):
+            author = (comment.get("user") or {}).get("login")
+            if author == "github-actions[bot]" and COMMENT_MARKER in str(comment.get("body") or ""):
                 existing_comment_id = int(comment["id"])
                 break
         if existing_comment_id is not None or len(comments) < 100:
@@ -623,14 +625,23 @@ async def _run_model_review(
     async def _invoke() -> dict[str, Any]:
         async with Agent(config=config) as agent:
             response = await agent.chat(prompt)
+            stop_reason = getattr(response, "stop_reason", None)
+            stop_reason_name = getattr(stop_reason, "name", str(stop_reason or "")).upper()
+            halt_reasons = (
+                "RESOURCE_EXHAUSTED",
+                "QUOTA",
+                "MAX_MODEL_CALLS_EXCEEDED",
+                "MAX_TOOL_CALLS_EXCEEDED",
+                "MAX_INPUT_TOKENS_EXCEEDED",
+                "MAX_OUTPUT_TOKENS_EXCEEDED",
+                "MAX_TOTAL_TOKENS_EXCEEDED",
+            )
+            if any(reason in stop_reason_name for reason in halt_reasons):
+                raise RuntimeError(f"{stop_reason_name} stop reason from agent.")
             structured = await response.structured_output()
             if hasattr(structured, "model_dump"):
                 structured = structured.model_dump()
             raw_text = "" if isinstance(structured, dict) else (await response.text() or "")
-            stop_reason = getattr(response, "stop_reason", None)
-            stop_reason_name = getattr(stop_reason, "name", str(stop_reason or "")).upper()
-            if "RESOURCE_EXHAUSTED" in stop_reason_name or "QUOTA" in stop_reason_name:
-                raise RuntimeError(f"{stop_reason_name} stop reason from agent.")
             if isinstance(structured, dict):
                 return structured
             if not raw_text.strip():

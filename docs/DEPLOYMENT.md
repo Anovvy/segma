@@ -17,9 +17,11 @@
 
 ## Cost & Tier Guardrails
 
-- **Hard Ceiling:** **`$0/mo`** across both Canary and initial Production.
+- **Hard Ceiling:** **`$0/mo`** target across both Canary and initial Production (with transparent micro-egress caveat below).
 - **No Auto-Upgrade:** Supabase Free MUST stay configured with **no auto-upgrade** enabled.
-- **Cloud Run Always Free Guardrails:** Deploy strictly in a **Tier 1 region** (`us-central1`, `us-east1`, or `us-west1`; Tier 2 regions like `asia-southeast2` do NOT qualify for Cloud Run Always Free quota), enforce **`max-instances=2`**, request-based billing, and configure **GCP Budget Alerts** (`$1` / `$5` warning) to stay within monthly Always Free limits (`2M` requests, `360k GB-s`, `180k vCPU-s`).
+- **Cloud Run Always Free Guardrails:** Deploy strictly in a **Tier 1 region** (`us-central1`, `us-east1`, or `us-west1`; enforced in `cd.yml`, because Tier 2 regions like `asia-southeast2` do NOT qualify for Cloud Run Always Free quota). Note two nuances:
+  - **`max-instances=2` bounds concurrency, not monthly cumulative usage:** Cost containment relies on GCP Budget Alerts (`$1` / `$5` warning) plus manual pause/kill-switch so usage stays within monthly Always Free limits (`2M` requests, `360k GB-s`, `180k vCPU-s`).
+  - **API Egress Outside North America:** Cloud Run's `1 GiB/mo` egress free tier covers North America; direct JSON/MVT responses to Indonesian/APAC users incur micro-billing (~`$0.12/GiB`), while heavy tiles and ONNX models stay off Cloud Run on Cloudflare Workers & `$0`-egress R2.
 - **Storage & Abuse Protection:**
   - `/health` exposes `pg_database_size(current_database())` as `db_size_mb`.
   - Alert threshold: **`350 MB` (`70%`)**.
@@ -96,23 +98,28 @@
 - **Repository Variables:**
   - `ENABLE_CANARY_DEPLOY` (`true` / `false` — enables `deploy-canary` job)
   - `ENABLE_PROD_DEPLOY` (`true` / `false` — enables `promote-production` job)
-  - `GCP_REGION` (default `us-central1` — **Tier 1 Always Free region required**)
+  - `GCP_REGION` (default `us-central1` — **Tier 1 Always Free region required**, validated in `cd.yml`)
   - `CANARY_URL` / `PROD_URL` (displayed in GitHub Environment links)
+  - `CANARY_API_URL` / `PROD_API_URL` *(optional fallback)* — passed to Wrangler as `SEGMA_API_BASE_URL` when the Cloud Run deploy step is skipped (e.g., Worker-only deploys)
   - `AGY_FALLBACK_MODELS` *(optional)* — override model fallback chain for `agy_devops_reviewer.py`
+  - `AGY_MODEL_TIMEOUT_SECONDS` *(optional)* — per-model timeout in seconds (defaults to `90.0` in Python)
+  - *(Note: `GCP_PROJECT_ID` from the Secret-Name Catalog is used in manual `gcloud` runbooks; OIDC auth in `cd.yml` resolves the project from `GCP_SERVICE_ACCOUNT`.)*
 
 ## Secrets Mapping (GitHub Secrets / OIDC)
 
 - **Repository / Environment Secrets (names only — never values):**
   - `GEMINI_API_KEY` — Advisory AGY SDK PR reviewer (`ci.yml`)
+  - `RELEASE_PLEASE_TOKEN` *(optional)* — Fine-grained PAT so Release PRs created by `release-please.yml` trigger required `on: pull_request` CI checks (falls back to `GITHUB_TOKEN` when unset)
   - `CF_API_TOKEN` — Cloudflare Pages / Workers deployment (`cd.yml`)
   - `GCP_WIF_PROVIDER` — GCP Workload Identity Federation provider for OIDC auth (`cd.yml`)
   - `GCP_SERVICE_ACCOUNT` — GCP deployer service account email (`cd.yml`)
-  - `DATABASE_URL`, `HASH_SALT`, `JWT_SECRET`, `RECEIPT_HMAC_SECRET`, `BANDIT_CRON_SECRET`, `BACKUP_ENCRYPTION_KEY` — scoped per runtime host (Cloud Run / Cloudflare Worker / backup job)
+  - `DATABASE_URL`, `HASH_SALT`, `JWT_SECRET`, `RECEIPT_HMAC_SECRET`, `BANDIT_CRON_SECRET`, `BACKUP_ENCRYPTION_KEY` — scoped per runtime host (bound to Cloud Run during initial service setup via Secret Manager / `--set-secrets`, Cloudflare Worker secrets, and backup job)
 
 ## Tag Redeploy & Rollback Runbook (`workflow_dispatch`)
 
-1. **Redeploy / Rollback Frontend & Workers:** Run **Actions -> `CD Pipeline` -> `Run workflow`** with the previous known-good SemVer `release_tag` (e.g., `v1.0.0`), or re-activate the previous immutable deployment in Cloudflare Dashboard (`< 15 min` SLO).
-2. **Instant Backend Rollback (Cloud Run):** Shift `100%` traffic back to the prior healthy revision via `gcloud run services update-traffic <service> --region=us-central1 --to-revisions=<previous-revision>=100` (`< 2 min` SLO).
-3. **Bandit Policy Rollback:** Restore `arm_snapshot_before` JSONB from `bandit_run_logs` (last `14` runs retained, `< 2 min` SLO).
-4. **Database Recovery:** Restore latest encrypted nightly `pg_dump` snapshot into a clean PostgreSQL 16 + `pgvector` instance (`< 30 min` SLO).
+1. **Frontend / Edge Worker-Only Rollback (Isolated from Cloud Run):** Re-activate the previous immutable deployment directly in **Cloudflare Dashboard** (Pages / Workers instant rollback, `< 15 min` SLO). This does **not** touch the Cloud Run backend.
+2. **Full-Stack Tag Redeploy:** Run **Actions -> `CD Pipeline` -> `Run workflow`** with a previous known-good SemVer `release_tag` (e.g., `v1.0.0`). Because `cd.yml` has no component selector, this redeploys **both** Cloud Run (when GCP secrets and `backend/Dockerfile` exist at that tag) and Cloudflare Pages/Workers.
+3. **Instant Backend Rollback (Cloud Run):** Shift `100%` traffic back to the prior healthy revision via `gcloud run services update-traffic <service> --region=us-central1 --to-revisions=<previous-revision>=100` (`< 2 min` SLO).
+4. **Bandit Policy Rollback:** Restore `arm_snapshot_before` JSONB from `bandit_run_logs` (last `14` runs retained, `< 2 min` SLO).
+5. **Database Recovery:** Restore latest encrypted nightly `pg_dump` snapshot into a clean PostgreSQL 16 + `pgvector` instance (`< 30 min` SLO).
 <!-- END OWNED BY forge-repo -->
