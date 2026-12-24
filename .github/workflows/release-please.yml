@@ -23,7 +23,7 @@ jobs:
     steps:
       - name: Run release-please
         id: release
-        uses: googleapis/release-please-action@v4
+        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
@@ -36,4 +36,7 @@ jobs:
     uses: ./.github/workflows/cd.yml
     with:
       release_tag: ${{ needs.release-please.outputs.tag_name }}
-    secrets: inherit
+    secrets:
+      GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}

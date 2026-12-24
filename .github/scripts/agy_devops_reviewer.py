@@ -4,13 +4,14 @@
 from __future__ import annotations
 
 import asyncio
+import http.client
 import json
 import os
 import re
+import ssl
 import subprocess
 import sys
-import urllib.error
-import urllib.request
+import urllib.parse
 from pathlib import Path
 from typing import Any, Literal
 
@@ -495,6 +496,36 @@ def _format_review_markdown(
     return "\n".join(lines)
 
 
+def _github_api_json(
+    api_base: str,
+    method: str,
+    path: str,
+    headers: dict[str, str],
+    body: bytes | None = None,
+    timeout: int = 20,
+) -> Any:
+    parsed = urllib.parse.urlparse(api_base)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("GITHUB_API_URL must use https:// with a valid hostname")
+    full_path = f"{parsed.path.rstrip('/')}{path}"
+    # Python 3.12 with explicit ssl.create_default_context() and https:// scheme guard
+    conn = http.client.HTTPSConnection(  # nosemgrep: python.lang.security.audit.httpsconnection-detected.httpsconnection-detected
+        parsed.hostname,
+        parsed.port or 443,
+        timeout=timeout,
+        context=ssl.create_default_context(),
+    )
+    try:
+        conn.request(method, full_path, body=body, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8", errors="replace")
+        if resp.status >= 400:
+            raise RuntimeError(f"GitHub API {method} {path} failed with HTTP {resp.status}: {raw[:240]}")
+        return json.loads(raw) if raw.strip() else None
+    finally:
+        conn.close()
+
+
 def _upsert_pr_comment(repo: str, pr_number: int, token: str, body: str) -> None:
     safe_body = _scrub_secrets(body)
     api_base = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
@@ -508,10 +539,8 @@ def _upsert_pr_comment(repo: str, pr_number: int, token: str, body: str) -> None
 
     existing_comment_id: int | None = None
     for page in range(1, 11):
-        list_url = f"{api_base}/repos/{repo}/issues/{pr_number}/comments?per_page=100&page={page}"
-        req = urllib.request.Request(list_url, headers=headers, method="GET")
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            comments = json.loads(resp.read().decode("utf-8"))
+        list_path = f"/repos/{repo}/issues/{pr_number}/comments?per_page=100&page={page}"
+        comments = _github_api_json(api_base, "GET", list_path, headers=headers, timeout=20) or []
         for comment in comments:
             if COMMENT_MARKER in str(comment.get("body") or ""):
                 existing_comment_id = int(comment["id"])
@@ -521,15 +550,13 @@ def _upsert_pr_comment(repo: str, pr_number: int, token: str, body: str) -> None
 
     payload = json.dumps({"body": safe_body}).encode("utf-8")
     if existing_comment_id is not None:
-        url = f"{api_base}/repos/{repo}/issues/comments/{existing_comment_id}"
+        target_path = f"/repos/{repo}/issues/comments/{existing_comment_id}"
         method = "PATCH"
     else:
-        url = f"{api_base}/repos/{repo}/issues/{pr_number}/comments"
+        target_path = f"/repos/{repo}/issues/{pr_number}/comments"
         method = "POST"
 
-    write_req = urllib.request.Request(url, data=payload, headers=headers, method=method)
-    with urllib.request.urlopen(write_req, timeout=20) as resp:
-        resp.read()
+    _github_api_json(api_base, method, target_path, headers=headers, body=payload, timeout=20)
 
 
 def _post_notice_if_possible(repo: str, pr_number: int | None, token: str, notice: str) -> None:
