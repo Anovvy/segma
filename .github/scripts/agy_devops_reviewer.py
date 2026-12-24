@@ -263,24 +263,23 @@ def _discover_sdd_files(repo_root: str) -> list[str]:
 def _compute_non_lockfile_diff_lines(repo_root: str, diff_range: str, included_files: list[str]) -> int:
     if not included_files:
         return 0
-    try:
-        numstat = _run_git(
-            ["diff", "--numstat", diff_range, "--pathspec-from-file=-"],
-            repo_root,
-            stdin_data="\n".join(included_files) + "\n",
-        )
-    except RuntimeError:
-        return 0
     total = 0
-    for line in numstat.splitlines():
-        parts = line.split("\t", 2)
-        if len(parts) < 2:
-            continue
-        added, deleted = parts[0].strip(), parts[1].strip()
-        if added.isdigit():
-            total += int(added)
-        if deleted.isdigit():
-            total += int(deleted)
+    chunk_size = 200
+    for idx in range(0, len(included_files), chunk_size):
+        chunk = included_files[idx : idx + chunk_size]
+        try:
+            numstat = _run_git(["diff", "--numstat", diff_range, "--", *chunk], repo_root)
+        except RuntimeError:
+            return 0
+        for line in numstat.splitlines():
+            parts = line.split("\t", 2)
+            if len(parts) < 2:
+                continue
+            added, deleted = parts[0].strip(), parts[1].strip()
+            if added.isdigit():
+                total += int(added)
+            if deleted.isdigit():
+                total += int(deleted)
     return total
 
 
@@ -299,11 +298,12 @@ def _collect_filtered_diff(repo_root: str, base_ref: str, max_chars: int) -> tup
         return "", included, [], 0
 
     diff_lines = _compute_non_lockfile_diff_lines(repo_root, diff_range, included)
-    diff_text = _run_git(
-        ["diff", "--unified=3", diff_range, "--pathspec-from-file=-"],
-        repo_root,
-        stdin_data="\n".join(included) + "\n",
-    )
+    chunk_size = 200
+    diff_chunks: list[str] = []
+    for idx in range(0, len(included), chunk_size):
+        chunk = included[idx : idx + chunk_size]
+        diff_chunks.append(_run_git(["diff", "--unified=3", diff_range, "--", *chunk], repo_root))
+    diff_text = "".join(diff_chunks)
     if len(diff_text) <= max_chars:
         return diff_text, included, [], diff_lines
 

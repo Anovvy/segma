@@ -16,7 +16,6 @@ concurrency:
 
 jobs:
   quality-and-tests:
-    name: Quality, Tests & Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -84,7 +83,6 @@ jobs:
           fi
 
   security-scans:
-    name: Security Scans (Gitleaks, Semgrep, Trivy)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout full history for secret scan
@@ -121,7 +119,6 @@ jobs:
           exit-code: "1"
 
   container-checks:
-    name: Container Lint & Image Scan
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
