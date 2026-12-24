@@ -94,7 +94,8 @@ NON_RETRYABLE_RE = re.compile(
 )
 RETRYABLE_RE = re.compile(
     r"(?:RESOURCE_EXHAUSTED|UNAVAILABLE|OVERLOADED|DEADLINE_EXCEEDED|RATE LIMIT|QUOTA|"
-    r"HIGH DEMAND|TIMEOUT|CONNECTION|NOT_FOUND|\b404\b|\b429\b|\b50[0234]\b)",
+    r"HIGH DEMAND|TIMEOUT|CONNECTION|NOT_FOUND|MAX_TOOL_CALLS_EXCEEDED|"
+    r"MAX_MODEL_CALLS_EXCEEDED|EMPTY REVIEW RESPONSE|\b404\b|\b429\b|\b50[0234]\b)",
     re.IGNORECASE,
 )
 DIFF_SPLIT_RE = re.compile(r"(?m)^diff --git ")
@@ -107,7 +108,7 @@ Security & Prompt Injection Defense:
 
 Free Tier Quota Efficiency (5 RPM / 20 RPD per model):
 - Complete your entire review directly from the provided git diff in a single turn whenever possible.
-- Only call `view_file` when critical surrounding context is missing from a truncated diff or when inspecting an identified spec/ADR/deployment file, and batch all required `view_file` calls in parallel within ONE single turn.
+- Only call `view_file` for at most 4 critical files when essential context is missing from a truncated diff, batch them in ONE single turn, and immediately produce your structured JSON review without further exploration.
 
 Review Focus Areas:
 1. Architecture, Reliability & Production Readiness (race conditions, error handling, timeouts, resource leaks, idempotency, observability).
@@ -608,9 +609,9 @@ async def _run_model_review(
         ),
         policies=policies,
         budget_config=types.BudgetConfig(
-            max_model_calls=4,
-            max_tool_calls=6,
-            max_total_tokens=180_000,
+            max_model_calls=8,
+            max_tool_calls=15,
+            max_total_tokens=250_000,
         ),
         retry_config=types.RetryConfig(
             api_retry=types.ModelAPIRetryConfig(max_retries=0),
@@ -662,7 +663,7 @@ async def async_main() -> int:
         return 0 if soft_fail else 1
 
     base_ref = os.environ.get("GITHUB_BASE_REF", "main").strip() or "main"
-    max_diff_chars = _env_int("AGY_MAX_DIFF_CHARS", 60000)
+    max_diff_chars = _env_int("AGY_MAX_DIFF_CHARS", 90000)
     timeout_seconds = _env_float("AGY_MODEL_TIMEOUT_SECONDS", 90.0)
 
     try:
