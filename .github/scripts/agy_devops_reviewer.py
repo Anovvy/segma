@@ -623,14 +623,20 @@ async def _run_model_review(
         async with Agent(config=config) as agent:
             response = await agent.chat(prompt)
             structured = await response.structured_output()
-            raw_text = "" if isinstance(structured, dict) else await response.text()
-            if getattr(response, "stop_reason", None) == types.StopReason.RESOURCE_EXHAUSTED:
-                raise RuntimeError("RESOURCE_EXHAUSTED stop reason from agent.")
+            if hasattr(structured, "model_dump"):
+                structured = structured.model_dump()
+            raw_text = "" if isinstance(structured, dict) else (await response.text() or "")
+            stop_reason = getattr(response, "stop_reason", None)
+            stop_reason_name = getattr(stop_reason, "name", str(stop_reason or "")).upper()
+            if "RESOURCE_EXHAUSTED" in stop_reason_name or "QUOTA" in stop_reason_name:
+                raise RuntimeError(f"{stop_reason_name} stop reason from agent.")
             if isinstance(structured, dict):
                 return structured
+            if not raw_text.strip():
+                raise RuntimeError(f"Empty review response (stop_reason={stop_reason_name or 'UNKNOWN'}).")
             return {
                 "verdict": "APPROVE_WITH_SUGGESTIONS",
-                "executive_summary": raw_text[:1500] if raw_text else "Review completed.",
+                "executive_summary": raw_text[:1500],
                 "blocking_findings": [],
                 "suggestions": [],
             }
