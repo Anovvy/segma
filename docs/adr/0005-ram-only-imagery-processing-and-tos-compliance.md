@@ -6,7 +6,7 @@
 - **Related Docs:** [02-magic-wand-and-openset.md](../specs/02-magic-wand-and-openset.md), [05-api-database-and-hosting.md](../specs/05-api-database-and-hosting.md), [DEPLOYMENT.md](../DEPLOYMENT.md)
 
 ## Context
-Commercial basemaps (Bing Aerial, Esri World Imagery) forbid scraping, persistent server-side tile caching, and training weights on their imagery. A single-shard `ecn.t0` allowlist breaks 75% of Bing tiles, and proxying high-QPS tiles through Hugging Face Spaces risks abuse throttling.
+Commercial basemaps (Bing Aerial, Esri World Imagery) forbid scraping, persistent server-side tile caching, and training weights on their imagery. A single-shard `ecn.t0` allowlist breaks 75% of Bing tiles, and proxying high-QPS tiles through **Cloud Run Always Free** burns free-tier request/egress quotas and adds cross-region latency.
 
 ## Decision
 1. Process all imagery exclusively in volatile RAM (`io.BytesIO -> del img`). Never persist Bing/Esri tiles or crops to disk, DB, R2, or committed test fixtures (test probes MUST use public-domain / CC0 / Sentinel-2 / OpenAerialMap imagery).
@@ -16,7 +16,7 @@ Commercial basemaps (Bing Aerial, Esri World Imagery) forbid scraping, persisten
 
 ## Rejected Alternatives
 1. **Single-shard `ecn.t0` allowlist:** Rejected because it returns `403` on most Bing tile requests.
-2. **Routing production tile-proxy traffic through HF Spaces:** Rejected due to throttling risk and higher latency vs Cloudflare edge PoPs.
+2. **Routing production tile-proxy traffic through Cloud Run:** Rejected because it burns Cloud Run Always Free request/egress quotas and adds cross-region latency vs Cloudflare Jakarta/Singapore edge PoPs.
 
 ## Consequences
 - **Positive:** Strict ToS compliance, zero SSRF/DNS-rebinding exposure, reliable multi-shard coverage, edge-fast fallback at `$0/mo`.

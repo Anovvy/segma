@@ -79,5 +79,5 @@ Items intentionally excluded from `v1.0.0` active PRs:
 - PostGIS extension, `ai_viewport_polygons`, `GET /v1/cache/tiles/{z}/{x}/{y}.pbf` MVT cache, and `h3` spatial index (`v1.1+`, paired with Automatic Zone Mode).
 - Topological `Auto-Clip` corridor subtraction (`turf.difference` against major roads/waterways, `v1.1+`).
 - Automated OSM 0-revert checking and domain-specific tag-history scraping (`v1.1+`).
-- Optional future manual infrastructure upgrade: **Supabase Pro (`$25/mo`)** at `~400 MB` sustained usage and **Cloud Run Always Free / dedicated CPU** (`max-instances` cap) if concurrency exceeds 1 HF Spaces replica.
+- Optional future manual infrastructure upgrade: **Supabase Pro (`$25/mo`)** at `~400 MB` sustained usage and Cloud Run `min-instances=1` (zero cold start) or higher `max-instances` cap if traffic exceeds Always Free quotas.
 - Optional future `v2.0+` LoRA fine-tuning (strictly using `OpenAerialMap CC-BY 4.0` + `SAMRS` + ODbL only — never Bing/Esri imagery).

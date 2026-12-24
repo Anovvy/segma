@@ -18,7 +18,7 @@
 - **6 Core OSM Classes:** `landuse=residential`, `landuse=farmland`, `landuse=industrial`, `natural=wood`, `natural=water`, `landuse=aquaculture`.
 - **Zero-Retraining Hybrid Learning:** 6-class Global Incremental Decay Bandit + `pgvector` HNSW (`HALFVEC(512)`) RAG + 2-signal `SegmaTrustScore` protected by server-verified 5-layer Anti-Poisoning (Session JWT, verified unique OSM changesets, HMAC `classification_receipt`).
 - **Safety & ToS Compliance:** OSM Dev Sandbox (`master.apis.dev.openstreetmap.org`) enforced during dev and Canary; RAM-only imagery processing (`io.BytesIO -> del img`).
-- **`$0/mo` Stack:** Cloudflare Pages + R2 + Workers Free, Hugging Face Spaces Docker (16 GB RAM Free), and Supabase Free (500 MB Lean Mode).
+- **`$0/mo` Stack:** Cloudflare Pages + R2 + Workers Free, Google Cloud Run Always Free (`2 GiB RAM`, `2 vCPU`, `0–2` instances, request-based billing), and Supabase Free (500 MB Lean Mode).
 
 ---
 
