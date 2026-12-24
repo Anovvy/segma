@@ -1,0 +1,53 @@
+services:
+  segma-db:
+    image: pgvector/pgvector:pg16
+    container_name: segma-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-segma}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-segma}
+      POSTGRES_DB: ${POSTGRES_DB:-segma}
+    ports:
+      - "5432:5432"
+    volumes:
+      - segma_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-segma} -d ${POSTGRES_DB:-segma}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  segma-api:
+    profiles: ["app"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: segma-api
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://segma:segma@segma-db:5432/segma}
+      DB_STATEMENT_CACHE_SIZE: ${DB_STATEMENT_CACHE_SIZE:-100}
+    ports:
+      - "8000:8000"
+    depends_on:
+      segma-db:
+        condition: service_healthy
+    mem_limit: 1600m
+
+  segma-web:
+    profiles: ["app"]
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: segma-web
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      - segma-api
+
+volumes:
+  segma_pgdata:

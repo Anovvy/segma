@@ -80,14 +80,39 @@
 
 <!-- OWNED BY forge-repo (Populated during Phase 3 Bootstrap) -->
 ## CI/CD Workflow Mapping (`cd.yml` topology)
-<!-- Populated by forge-repo during Phase 3 Bootstrap -->
+
+| Workflow File | Trigger | Role |
+| :--- | :--- | :--- |
+| `.github/workflows/ci.yml` | `pull_request` on `main` | Deterministic `quality-and-tests` (scoped Brand Hygiene Guard, Python `ruff`/`pytest`, Node `vitest`/`build`, `docker compose config`), `security-scans` (Gitleaks, Semgrep, Trivy FS), `container-checks` (Hadolint + Trivy image), and advisory `agy-senior-devops-review` |
+| `.github/workflows/release-please.yml` | `push` on `main` | Manages SemVer tags & `CHANGELOG.md` (manifest starts at `0.0.0`); calls `.github/workflows/cd.yml` via `workflow_call` with `id-token: write` for GCP OIDC |
+| `.github/workflows/cd.yml` | `workflow_call` / `workflow_dispatch` | **`full-progressive`** pipeline: `build-dist` (immutable frontend artifact) -> `deploy-canary` (`canary` env: Cloud Run Always Free `segma-api-canary` + Cloudflare Pages/Workers) -> `promote-production` (`production` env: Owner-gated promotion) |
+| `workers/wrangler.toml` | Cloudflare Cron `0 */12 * * *` | Edge `/v1/tile-proxy` + 12-hour `GET /health` & `POST /v1/internal/bandit-run` trigger (immune to GitHub Actions 60-day schedule disablement) |
 
 ## GitHub Environments & Repository Variables
-<!-- Populated by forge-repo during Phase 3 Bootstrap -->
+
+- **Environments:**
+  - `canary` — automatic deploy on release tag when `ENABLE_CANARY_DEPLOY == 'true'`.
+  - `production` — **Required reviewers** = Project Owner (`Anovvy`); deployment branch/tag rule **MUST allow `main`** (because `workflow_call` from `release-please.yml` runs with `github.ref = main`).
+- **Repository Variables:**
+  - `ENABLE_CANARY_DEPLOY` (`true` / `false` — enables `deploy-canary` job)
+  - `ENABLE_PROD_DEPLOY` (`true` / `false` — enables `promote-production` job)
+  - `GCP_REGION` (default `us-central1` — **Tier 1 Always Free region required**)
+  - `CANARY_URL` / `PROD_URL` (displayed in GitHub Environment links)
+  - `AGY_FALLBACK_MODELS` *(optional)* — override model fallback chain for `agy_devops_reviewer.py`
 
 ## Secrets Mapping (GitHub Secrets / OIDC)
-<!-- Populated by forge-repo during Phase 3 Bootstrap -->
+
+- **Repository / Environment Secrets (names only — never values):**
+  - `GEMINI_API_KEY` — Advisory AGY SDK PR reviewer (`ci.yml`)
+  - `CF_API_TOKEN` — Cloudflare Pages / Workers deployment (`cd.yml`)
+  - `GCP_WIF_PROVIDER` — GCP Workload Identity Federation provider for OIDC auth (`cd.yml`)
+  - `GCP_SERVICE_ACCOUNT` — GCP deployer service account email (`cd.yml`)
+  - `DATABASE_URL`, `HASH_SALT`, `JWT_SECRET`, `RECEIPT_HMAC_SECRET`, `BANDIT_CRON_SECRET`, `BACKUP_ENCRYPTION_KEY` — scoped per runtime host (Cloud Run / Cloudflare Worker / backup job)
 
 ## Tag Redeploy & Rollback Runbook (`workflow_dispatch`)
-<!-- Populated by forge-repo during Phase 3 Bootstrap -->
+
+1. **Redeploy / Rollback Frontend & Workers:** Run **Actions -> `CD Pipeline` -> `Run workflow`** with the previous known-good SemVer `release_tag` (e.g., `v1.0.0`), or re-activate the previous immutable deployment in Cloudflare Dashboard (`< 15 min` SLO).
+2. **Instant Backend Rollback (Cloud Run):** Shift `100%` traffic back to the prior healthy revision via `gcloud run services update-traffic <service> --region=us-central1 --to-revisions=<previous-revision>=100` (`< 2 min` SLO).
+3. **Bandit Policy Rollback:** Restore `arm_snapshot_before` JSONB from `bandit_run_logs` (last `14` runs retained, `< 2 min` SLO).
+4. **Database Recovery:** Restore latest encrypted nightly `pg_dump` snapshot into a clean PostgreSQL 16 + `pgvector` instance (`< 30 min` SLO).
 <!-- END OWNED BY forge-repo -->
