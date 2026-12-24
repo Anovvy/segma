@@ -1,0 +1,40 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.dist
+
+# Local-only documentation (Owner decision)
+docs/id/
+segma_agent_memory_handoff.md
+
+# Local-only raw color palette swatch
+*color-palette*
+*palette-swatch*
+
+# Build outputs & downloaded ONNX model weights
+frontend/dist/
+frontend/public/models/*.onnx
+backend/models/*.onnx
+*.onnx
+dist/
+build/
+
+# Dependencies & runtime caches
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.vitest/
+.ruff_cache/
+coverage/
+.coverage
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
